@@ -3,7 +3,7 @@
  */
 export async function loginVerify (req: Request, res: Response) {
   const { assertion, authToken } = req.body
-  const { rpID, origin } = relyingParty(req)
+  const { rpID, origin } = relyingParty()
 
   const decoded = verifyCeremonyToken(authToken, 'passkey_auth')
   if (!decoded || typeof assertion?.id !== 'string') {

@@ -9,7 +9,7 @@ export async function registerVerify (req: Request, res: Response) {
   }
   const { data: user } = data
   const { attestation, regToken } = req.body
-  const { rpID, origin } = relyingParty(req)
+  const { rpID, origin } = relyingParty()
 
   const decoded = verifyCeremonyToken(regToken, 'passkey_reg')
   if (!decoded || decoded.userId !== user.id) {

@@ -10,8 +10,7 @@ import { loadStaticUserData } from '../../../data/staticData'
 
 type CBORType = Parameters<typeof isoCBOR.encode>[0]
 
-// The server derives the relying party from the request's Host/X-Forwarded-* headers (see
-// routes/passkey.ts). Tests send `Host: localhost:3000` unless they exercise another origin.
+// The server pins the relying party to server.baseUrl (see routes/passkey.ts).
 export const ORIGIN = 'http://localhost:3000'
 
 export interface CraftOptions {

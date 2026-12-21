@@ -26,11 +26,11 @@ import { loadStaticUserData, type StaticUserPasskey } from '../data/staticData'
 import * as security from '../lib/insecurity'
 import * as utils from '../lib/utils'
 
-// Derived per request (honoring X-Forwarded-* via `trust proxy`) so passkeys work on whatever
-// origin the shop is served from, not just the configured server.baseUrl.
-function relyingParty (req: Request) {
-  const host = (req.get('x-forwarded-host') ?? req.get('host') ?? '').split(',')[0].trim()
-  return { rpID: req.hostname, origin: `${req.protocol}://${host}`, rpName: config.get<string>('application.name') }
+// Pinned to the configured server.baseUrl: request headers like Host and X-Forwarded-Host are
+// attacker-controlled and must not decide which origin an assertion is bound to.
+function relyingParty () {
+  const { origin, hostname } = new URL(config.get<string>('server.baseUrl'))
+  return { rpID: hostname, origin, rpName: config.get<string>('application.name') }
 }
 
 // Pinned instead of the library default, which probes the runtime for experimental ML-DSA-44
@@ -78,7 +78,7 @@ export async function registerOptions (req: Request, res: Response) {
     return
   }
   const { data: user } = data
-  const { rpID, rpName } = relyingParty(req)
+  const { rpID, rpName } = relyingParty()
 
   const existing = await PasskeyModel.findAll({ where: { UserId: user.id } })
   const options = await generateRegistrationOptions({
@@ -111,7 +111,7 @@ export async function registerVerify (req: Request, res: Response) {
   }
   const { data: user } = data
   const { attestation, regToken } = req.body
-  const { rpID, origin } = relyingParty(req)
+  const { rpID, origin } = relyingParty()
 
   const decoded = verifyCeremonyToken(regToken, 'passkey_reg')
   if (!decoded || decoded.userId !== user.id) {
@@ -157,7 +157,7 @@ export async function registerVerify (req: Request, res: Response) {
  */
 export async function loginOptions (req: Request, res: Response) {
   const { email } = req.body
-  const { rpID } = relyingParty(req)
+  const { rpID } = relyingParty()
 
   let allowCredentials
   if (typeof email === 'string' && email) {
@@ -179,7 +179,7 @@ export async function loginOptions (req: Request, res: Response) {
  */
 export async function loginVerify (req: Request, res: Response) {
   const { assertion, authToken } = req.body
-  const { rpID, origin } = relyingParty(req)
+  const { rpID, origin } = relyingParty()
 
   const decoded = verifyCeremonyToken(authToken, 'passkey_auth')
   if (!decoded || typeof assertion?.id !== 'string') {
@@ -193,19 +193,31 @@ export async function loginVerify (req: Request, res: Response) {
     return
   }
 
-  const verification = await verifyAuthenticationResponse({
-    response: assertion,
-    expectedChallenge: decoded.challenge,
-    expectedOrigin: origin,
-    expectedRPID: rpID,
-    requireUserVerification: false,
-    credential: {
-      id: passkey.credentialID,
-      publicKey: isoBase64URL.toBuffer(passkey.publicKey),
-      counter: passkey.counter,
-      transports: toTransports(passkey)
-    }
-  })
+  let verification
+  try {
+    verification = await verifyAuthenticationResponse({
+      response: assertion,
+      expectedChallenge: decoded.challenge,
+      expectedOrigin: origin,
+      expectedRPID: rpID,
+      requireUserVerification: false,
+      credential: {
+        id: passkey.credentialID,
+        publicKey: isoBase64URL.toBuffer(passkey.publicKey),
+        counter: passkey.counter,
+        transports: toTransports(passkey)
+      }
+    })
+  } catch {
+    res.status(401).send()
+    return
+  }
+
+  if (!verification.verified) { // vuln-code-snippet neutral-line passkeySignatureChallenge
+    challengeUtils.solveIf(challenges.passkeySignatureChallenge, () => { return passkey.UserId === users.passkeyUser.id }) // vuln-code-snippet hide-line
+    res.status(401).send() // vuln-code-snippet neutral-line passkeySignatureChallenge
+    return // vuln-code-snippet neutral-line passkeySignatureChallenge
+  } // vuln-code-snippet neutral-line passkeySignatureChallenge
 
   const user = await UserModel.findByPk(passkey.UserId)
   if (!user) {
@@ -213,12 +225,9 @@ export async function loginVerify (req: Request, res: Response) {
     return
   }
 
-  challengeUtils.solveIf(challenges.passkeySignatureChallenge, () => { return user.id === users.passkeyUser.id && !verification.verified }) // vuln-code-snippet hide-line
   await solvePasskeyHijack(user, passkey, verification.verified) // vuln-code-snippet hide-line
-  if (verification.verified) { // vuln-code-snippet neutral-line passkeySignatureChallenge
-    passkey.counter = verification.authenticationInfo.newCounter // vuln-code-snippet neutral-line passkeySignatureChallenge
-    await passkey.save() // vuln-code-snippet neutral-line passkeySignatureChallenge
-  } // vuln-code-snippet neutral-line passkeySignatureChallenge
+  passkey.counter = verification.authenticationInfo.newCounter
+  await passkey.save()
   await issuePasskeySession(user, res) // vuln-code-snippet vuln-line passkeySignatureChallenge
 }
 // vuln-code-snippet end passkeySignatureChallenge
@@ -274,6 +283,6 @@ export async function deleteCredential (req: Request, res: Response) {
  * managers can deep-link users to passkey enrollment and management.
  */
 export function passkeyEndpoints (req: Request, res: Response) {
-  const url = `${relyingParty(req).origin}/#/privacy-security/passkeys`
+  const url = `${relyingParty().origin}/#/privacy-security/passkeys`
   res.json({ enroll: url, manage: url })
 }

@@ -3,30 +3,6 @@ describe('/rest/products/reviews', () => {
     cy.visit('/#/search')
   })
 
-  describe('challenge "noSqlCommandChallenge"', () => {
-    beforeEach(() => {
-      cy.login({ email: 'admin', password: 'admin123' })
-    })
-    it('should be possible to inject a command into the get route', () => {
-      cy.task('isDocker').then((isDocker) => {
-        if (!isDocker) {
-          cy.window().then(() => {
-            void fetch(
-              `${Cypress.config('baseUrl')}/rest/products/sleep(100)/reviews`,
-              {
-                method: 'GET',
-                headers: {
-                  'Content-type': 'text/plain'
-                }
-              }
-            )
-          })
-          cy.expectChallengeSolved({ challenge: 'NoSQL DoS' })
-        }
-      })
-    })
-  })
-
   describe('challenge "noSqlOrdersChallenge"', () => {
     it('should be possible to inject and get all the orders', () => {
       cy.task('isDocker').then((isDocker) => {

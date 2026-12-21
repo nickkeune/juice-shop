@@ -12,11 +12,13 @@ import * as security from '../../lib/insecurity'
 import { login } from './helpers/auth'
 
 let app: Express
-const authHeader = { Authorization: 'Bearer ' + security.authorize(), 'content-type': 'application/json' }
+let authHeader: { Authorization: string, 'content-type': string }
 
 before(async () => {
   const result = await createTestApp()
   app = result.app
+  const { token } = await login(app, { email: 'jim@juice-sh.op', password: 'ncc-1701' })
+  authHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
 }, { timeout: 60000 })
 
 void describe('/api/Complaints', () => {
@@ -51,7 +53,7 @@ void describe('/api/Complaints', () => {
     const created = await request(app)
       .post('/api/Complaints')
       .set(jimHeader)
-      .send({ UserId: jimId, message: 'Jim only complaint' })
+      .send({ UserId: benderId, message: 'Jim only complaint' })
     assert.equal(created.status, 201)
 
     const jimRes = await request(app)

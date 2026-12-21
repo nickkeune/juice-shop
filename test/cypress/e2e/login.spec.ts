@@ -4,13 +4,14 @@ describe('/#/login', () => {
   })
 
   describe('challenge "loginAdminChallenge"', () => {
-    it('should log in Admin with SQLI attack on email field using "\' or 1=1--"', () => {
+    it('should reject SQLI attack on email field using "\' or 1=1--"', () => {
       cy.get('#email').type("' or 1=1--")
       cy.get('#password').type('a')
       cy.get('#loginButton').click()
+      cy.get('.error').should('be.visible')
     })
 
-    it('should log in Admin with SQLI attack on email field using "admin@<juice-sh.op>\'--"', () => {
+    it('should reject SQLI attack on email field using "admin@<juice-sh.op>\'--"', () => {
       cy.task<string>('GetFromConfig', 'application.domain').then(
         (appDomain: string) => {
           cy.get('#email').type(`admin@${appDomain}'--`)
@@ -18,12 +19,12 @@ describe('/#/login', () => {
           cy.get('#loginButton').click()
         }
       )
-      cy.expectChallengeSolved({ challenge: 'Login Admin' })
+      cy.get('.error').should('be.visible')
     })
   })
 
   describe('challenge "loginJimChallenge"', () => {
-    it('should log in Jim with SQLI attack on email field using "jim@<juice-sh.op>\'--"', () => {
+    it('should reject SQLI attack on email field using "jim@<juice-sh.op>\'--"', () => {
       cy.task<string>('GetFromConfig', 'application.domain').then(
         (appDomain: string) => {
           cy.get('#email').type(`jim@${appDomain}'--`)
@@ -31,12 +32,12 @@ describe('/#/login', () => {
           cy.get('#loginButton').click()
         }
       )
-      cy.expectChallengeSolved({ challenge: 'Login Jim' })
+      cy.get('.error').should('be.visible')
     })
   })
 
   describe('challenge "loginBenderChallenge"', () => {
-    it('should log in Bender with SQLI attack on email field using "bender@<juice-sh.op>\'--"', () => {
+    it('should reject SQLI attack on email field using "bender@<juice-sh.op>\'--"', () => {
       cy.task<string>('GetFromConfig', 'application.domain').then(
         (appDomain: string) => {
           cy.get('#email').type(`bender@${appDomain}'--`)
@@ -44,7 +45,7 @@ describe('/#/login', () => {
           cy.get('#loginButton').click()
         }
       )
-      cy.expectChallengeSolved({ challenge: 'Login Bender' })
+      cy.get('.error').should('be.visible')
     })
   })
 
@@ -114,7 +115,7 @@ describe('/#/login', () => {
   })
 
   describe('challenge "twoFactorAuthUnsafeSecretStorageChallenge"', () => {
-    it('should be able to log into a existing 2fa protected account given the right token', () => {
+    it('should reject SQLI attack on a 2fa protected account', () => {
       cy.task<string>('GetFromConfig', 'application.domain').then(
         (appDomain: string) => {
           cy.get('#email').type(`wurstbrot@${appDomain}'--`)
@@ -122,14 +123,8 @@ describe('/#/login', () => {
           cy.get('#loginButton').click()
         }
       )
-
-      cy.task<string>('GenerateAuthenticator', 'IFTXE3SPOEYVURT2MRYGI52TKJ4HC3KH').then(
-        (totpToken: string) => {
-          void cy.get('#totpToken').type(totpToken)
-          void cy.get('#totpSubmitButton').click()
-        }
-      )
-      cy.expectChallengeSolved({ challenge: 'Two Factor Authentication' })
+      cy.get('.error').should('be.visible')
+      cy.get('#totpToken').should('not.exist')
     })
   })
 
@@ -144,13 +139,14 @@ describe('/#/login', () => {
   })
 
   describe('challenge "ghostLoginChallenge"', () => {
-    it('should be able to log in as chris.pike@juice-sh.op by using "\' or deletedAt IS NOT NULL --"', () => {
+    it('should reject SQLI attack using "\' or deletedAt IS NOT NULL --"', () => {
       cy.get('#email').type("' or deletedAt IS NOT NULL--")
       cy.get('#password').type('a')
       cy.get('#loginButton').click()
+      cy.get('.error').should('be.visible')
     })
 
-    it('should be able to log in as chris.pike@juice-sh.op by using "chris.pike@juice-sh.op\' --"', () => {
+    it('should reject SQLI attack using "chris.pike@juice-sh.op\' --"', () => {
       cy.task<string>('GetFromConfig', 'application.domain').then(
         (appDomain: string) => {
           cy.get('#email').type(`chris.pike@${appDomain}'--`)
@@ -158,19 +154,19 @@ describe('/#/login', () => {
           cy.get('#loginButton').click()
         }
       )
-      cy.expectChallengeSolved({ challenge: 'GDPR Data Erasure' })
+      cy.get('.error').should('be.visible')
     })
   })
 
   describe('challenge "ephemeralAccountant"', () => {
-    it('should log in non-existing accountant user with SQLI attack on email field using UNION SELECT payload', () => {
+    it('should reject non-existing accountant user SQLI attack on email field using UNION SELECT payload', () => {
       cy.get('#email').type(
         "' UNION SELECT * FROM (SELECT 15 as 'id', '' as 'username', 'acc0unt4nt@juice-sh.op' as 'email', '12345' as 'password', 'accounting' as 'role', '123' as 'deluxeToken', '1.2.3.4' as 'lastLoginIp' , '/assets/public/images/uploads/default.svg' as 'profileImage', '' as 'totpSecret', 1 as 'isActive', '1999-08-16 14:14:41.644 +00:00' as 'createdAt', '1999-08-16 14:33:41.930 +00:00' as 'updatedAt', null as 'deletedAt')--",
         { delay: 1 } // cypress defaults to 10ms delay between keystrokes, which here is nearly 5s of typing the payload...
       )
       cy.get('#password').type('a')
       cy.get('#loginButton').click()
-      cy.expectChallengeSolved({ challenge: 'Ephemeral Accountant' })
+      cy.get('.error').should('be.visible')
     })
   })
 

@@ -29,14 +29,14 @@ export function orderConfirmation () {
   return async (req: Request, res: Response, next: NextFunction) => {
     const token = utils.unquote(utils.jwtFrom(req) ?? req.cookies?.token ?? '')
     const loggedInUser = security.verify(token) ? security.authenticatedUsers.get(token) : undefined
-    const email = loggedInUser?.data?.email
-    if (!email) {
+    const userId = loggedInUser?.data?.id
+    if (!userId) {
       res.status(401).json({ status: 'error', message: 'Unauthorized' })
       return
     }
     const orderId = String(req.params.id)
     const order = /^[0-9a-f]{4}-[0-9a-f]{16}$/.test(orderId) ? await ordersCollection.findOne({ orderId }) : null
-    if (!order || order.email !== email.replace(/[aeiou]/gi, '*') || !orderId.startsWith(security.hash(email).slice(0, 4))) {
+    if (!order || order.UserId !== userId) {
       res.status(404).json({ status: 'error', message: 'Order confirmation not found' })
       return
     }

@@ -157,6 +157,7 @@ void describe('/rest/order-history/:id/confirmation', () => {
       .set({ Authorization: 'Bearer ' + customerToken })
     assert.equal(res.status, 200)
     assert.ok(res.headers['content-type']?.includes('application/pdf'))
+    assert.equal(res.headers['cache-control'], 'no-store')
   })
 
   void it('GET own order confirmation PDF with token cookie', async () => {

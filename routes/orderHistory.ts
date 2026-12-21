@@ -40,7 +40,7 @@ export function orderConfirmation () {
       res.status(404).json({ status: 'error', message: 'Order confirmation not found' })
       return
     }
-    res.sendFile(path.join(orderConfirmationsDir, `order_${orderId}.pdf`), (err) => {
+    res.sendFile(path.join(orderConfirmationsDir, `order_${orderId}.pdf`), { cacheControl: false, headers: { 'Cache-Control': 'no-store' } }, (err) => {
       if (err && !res.headersSent) {
         res.status(404).json({ status: 'error', message: 'Order confirmation not found' })
       }

@@ -8,7 +8,9 @@ import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
 import { createTestApp } from './helpers/setup'
+import config from 'config'
 import * as security from '../../lib/insecurity'
+import { login } from './helpers/auth'
 
 let app: Express
 const authHeader = { Authorization: `Bearer ${security.authorize()}`, 'content-type': 'application/json' }
@@ -27,10 +29,37 @@ void describe('/api/SecurityAnswers', () => {
     assert.equal(res.status, 401)
   })
 
-  void it('POST new security answer for existing user fails from unique constraint', async () => {
+  void it('POST new security answer without being logged in is forbidden', async () => {
+    const res = await request(app)
+      .post('/api/SecurityAnswers')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        UserId: 1,
+        SecurityQuestionId: 1,
+        answer: 'Horst'
+      })
+
+    assert.equal(res.status, 401)
+  })
+
+  void it('POST new security answer with a token of a user who is not logged in is forbidden', async () => {
     const res = await request(app)
       .post('/api/SecurityAnswers')
       .set(authHeader)
+      .send({
+        UserId: 1,
+        SecurityQuestionId: 1,
+        answer: 'Horst'
+      })
+
+    assert.equal(res.status, 401)
+  })
+
+  void it('POST new security answer for logged-in user who already has one fails from unique constraint', async () => {
+    const { token } = await login(app, { email: 'jim@' + config.get<string>('application.domain'), password: 'ncc-1701' })
+    const res = await request(app)
+      .post('/api/SecurityAnswers')
+      .set({ Authorization: 'Bearer ' + token, 'content-type': 'application/json' })
       .send({
         UserId: 1,
         SecurityQuestionId: 1,
@@ -52,7 +81,7 @@ void describe('/api/SecurityAnswers/:id', () => {
     assert.equal(res.status, 401)
   })
 
-  void it('POST security answer for a newly registered user', async () => {
+  void it('POST security answer for a newly registered user is always stored for the logged-in user', async () => {
     const userRes = await request(app)
       .post('/api/Users')
       .set({ 'content-type': 'application/json' })
@@ -63,11 +92,12 @@ void describe('/api/SecurityAnswers/:id', () => {
 
     assert.equal(userRes.status, 201)
 
+    const { token } = await login(app, { email: 'new.user@te.st', password: '12345' })
     const res = await request(app)
       .post('/api/SecurityAnswers')
-      .set(authHeader)
+      .set({ Authorization: 'Bearer ' + token, 'content-type': 'application/json' })
       .send({
-        UserId: userRes.body.id,
+        UserId: 1,
         SecurityQuestionId: 1,
         answer: 'Horst'
       })
@@ -75,8 +105,60 @@ void describe('/api/SecurityAnswers/:id', () => {
     assert.equal(res.status, 201)
     assert.ok(res.headers['content-type']?.includes('application/json'))
     assert.equal(typeof res.body.data.id, 'number')
+    assert.equal(res.body.data.UserId, userRes.body.data.id)
     assert.equal(typeof res.body.data.createdAt, 'string')
     assert.equal(typeof res.body.data.updatedAt, 'string')
+  })
+
+  void it('POST user registration with security question stores the security answer for the new user', async () => {
+    const userRes = await request(app)
+      .post('/api/Users')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        email: 'registered.with.answer@te.st',
+        password: '12345',
+        passwordRepeat: '12345',
+        securityQuestion: { id: 1, question: 'Your eldest siblings middle name?' },
+        securityAnswer: 'Horst'
+      })
+
+    assert.equal(userRes.status, 201)
+
+    const res = await request(app)
+      .post('/rest/user/reset-password')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        email: 'registered.with.answer@te.st',
+        answer: 'Horst',
+        new: '67890',
+        repeat: '67890'
+      })
+
+    assert.equal(res.status, 200)
+  })
+
+  void it('POST password reset for a user without a security answer is refused', async () => {
+    const userRes = await request(app)
+      .post('/api/Users')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        email: 'no.answer@te.st',
+        password: '12345'
+      })
+
+    assert.equal(userRes.status, 201)
+
+    const res = await request(app)
+      .post('/rest/user/reset-password')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        email: 'no.answer@te.st',
+        answer: 'Horst',
+        new: '67890',
+        repeat: '67890'
+      })
+
+    assert.equal(res.status, 401)
   })
 
   void it('PUT update existing security answer is forbidden via public API even when authenticated', async () => {

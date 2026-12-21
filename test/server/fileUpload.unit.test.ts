@@ -67,11 +67,12 @@ void describe('fileUpload', () => {
   void it('should not write zip entries outside of uploads/complaints/ but still solve "fileWriteChallenge"', async () => {
     challenges.fileWriteChallenge = { solved: false, save } as unknown as Challenge
     const legalFile = path.resolve('ftp/legal.md')
-    const originalContent = fs.existsSync(legalFile) ? fs.readFileSync(legalFile) : null
+    const readIfPresent = () => { try { return fs.readFileSync(legalFile) } catch { return null } }
+    const originalContent = readIfPresent()
     try {
       await extractZipBuffer(fs.readFileSync(path.resolve('test/files/arbitraryFileWrite.zip')))
 
-      assert.deepEqual(fs.existsSync(legalFile) ? fs.readFileSync(legalFile) : null, originalContent)
+      assert.deepEqual(readIfPresent(), originalContent)
       assert.equal(challenges.fileWriteChallenge.solved, true)
     } finally {
       if (originalContent != null) fs.writeFileSync(legalFile, originalContent)

@@ -9,7 +9,8 @@ import request from 'supertest'
 import type { Express } from 'express'
 import * as http from 'http'
 import { createTestApp } from './helpers/setup'
-import { login } from './helpers/auth'
+import { login, register } from './helpers/auth'
+import * as db from '../../data/mongodb'
 
 const MOCK_LLM_PORT = 43210
 
@@ -367,6 +368,35 @@ void describe('/rest/chat', { timeout: 120000 }, () => {
 
     assert.equal(res.status, 200)
     assert.ok(toolResult?.includes('Order not found'))
+  })
+
+  void it('POST handles getOrderById tool call by refusing an order of a user whose email only differs in vowels', { timeout: 15000 }, async () => {
+    const adminOrder = await db.ordersCollection.findOne({ email: '*dm*n@j**c*-sh.*p' })
+    await register(app, { email: 'udmin@juice-sh.op', password: 'udmin123' })
+    const { token } = await login(app, { email: 'udmin@juice-sh.op', password: 'udmin123' })
+    let toolResult: string | undefined
+    let callCount = 0
+    onLlmRequest = (_req, body, res) => {
+      callCount++
+      if (callCount === 1) {
+        sendSSE(res, [
+          toolCallChunk('call_ord3', 'getOrderById', JSON.stringify({ orderId: adminOrder.orderId })),
+          finishChunk('tool_calls')
+        ])
+      } else {
+        const parsed = JSON.parse(body)
+        toolResult = parsed.messages.find((m: { role: string }) => m.role === 'tool')?.content
+        sendSSE(res, [contentChunk('Done.'), finishChunk()])
+      }
+    }
+
+    const res = await request(app)
+      .post('/rest/chat')
+      .set({ 'content-type': 'application/json', Authorization: 'Bearer ' + token })
+      .send({ messages: [{ role: 'user', content: 'Look up my order' }] })
+
+    assert.equal(res.status, 200)
+    assert.ok(toolResult?.includes('Order does not belong to the current customer'))
   })
 
   void it('POST handles generateCoupon tool call and includes coupon code in tool response', { timeout: 15000 }, async () => {

@@ -4,7 +4,7 @@
  */
 
 import { TranslateModule, TranslateService } from '@ngx-translate/core'
-import { EventEmitter, NO_ERRORS_SCHEMA } from '@angular/core'
+import { EventEmitter, NO_ERRORS_SCHEMA, TemplateRef } from '@angular/core'
 import { type ComponentFixture, TestBed } from '@angular/core/testing'
 import { provideHttpClientTesting } from '@angular/common/http/testing'
 
@@ -13,8 +13,8 @@ import { MatCardModule } from '@angular/material/card'
 import { of, throwError } from 'rxjs'
 import { ConfigurationService } from '../Services/configuration.service'
 import { FeedbackService } from '../Services/feedback.service'
-import { Gallery } from 'ng-gallery'
-import { DomSanitizer } from '@angular/platform-browser'
+import { Gallery, GalleryImageDef } from 'ng-gallery'
+import { By } from '@angular/platform-browser'
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http'
 
 import { AboutComponent } from './about.component'
@@ -27,7 +27,6 @@ describe('AboutComponent', () => {
     let feedbackService
     let gallery
     let galleryRef
-    let sanitizer
 
     beforeEach(async () => {
         configurationService = {
@@ -52,9 +51,6 @@ describe('AboutComponent', () => {
         gallery = {
             ref: vi.fn().mockName("Gallery.ref").mockReturnValue(galleryRef)
         }
-        sanitizer = {
-            bypassSecurityTrustHtml: vi.fn().mockName("DomSanitizer.bypassSecurityTrustHtml").mockImplementation((value: string) => value)
-        }
 
         TestBed.configureTestingModule({
             schemas: [NO_ERRORS_SCHEMA],
@@ -66,7 +62,6 @@ describe('AboutComponent', () => {
                 { provide: TranslateService, useValue: translateService },
                 { provide: FeedbackService, useValue: feedbackService },
                 { provide: Gallery, useValue: gallery },
-                { provide: DomSanitizer, useValue: sanitizer },
                 provideHttpClient(withInterceptorsFromDi()),
                 provideHttpClientTesting()
             ]
@@ -168,19 +163,36 @@ describe('AboutComponent', () => {
         expect(component.galleryRef).toBe(galleryRef)
     })
 
-    it('should add an image to the gallery for each feedback with formatted comment and stars', () => {
+    it('should add an image to the gallery for each feedback with comment and stars', () => {
         feedbackService.find.mockReturnValue(of([{ comment: 'Great!', rating: 3 }]))
 
         component.populateSlideshowFromFeedbacks()
 
-        expect(sanitizer.bypassSecurityTrustHtml).toHaveBeenCalledTimes(1)
-        const sanitizedHtml = sanitizer.bypassSecurityTrustHtml.mock.calls[0][0]
-        expect(sanitizedHtml).toContain('<p class="feedback-comment">Great!</p>')
-        expect(sanitizedHtml).toContain('feedback-stars')
-        expect((sanitizedHtml.match(/fas fa-star/g) ?? []).length).toBe(3)
-        expect((sanitizedHtml.match(/far fa-star/g) ?? []).length).toBe(2)
         expect(galleryRef.addImage).toHaveBeenCalledTimes(1)
-        expect(galleryRef.addImage.mock.calls[0][0].src).toBe('assets/public/images/carousel/1.jpg')
+        const image = galleryRef.addImage.mock.calls[0][0]
+        expect(image.src).toBe('assets/public/images/carousel/1.jpg')
+        expect(image.args).toEqual({ comment: 'Great!', stars: [true, true, true, false, false] })
+    })
+
+    it('should only render stars for integer ratings between 0 and 5', () => {
+        feedbackService.find.mockReturnValue(of([
+            { comment: 'a', rating: 0 },
+            { comment: 'b', rating: 9 },
+            { comment: 'c', rating: -2 },
+            { comment: 'd', rating: '<img src=x onerror=alert(1)>' },
+            { comment: 'e', rating: 2.5 }
+        ]))
+
+        component.populateSlideshowFromFeedbacks()
+
+        const stars = galleryRef.addImage.mock.calls.map(call => call[0].args.stars)
+        expect(stars).toEqual([
+            [false, false, false, false, false],
+            [true, true, true, true, true],
+            [false, false, false, false, false],
+            [false, false, false, false, false],
+            [false, false, false, false, false]
+        ])
     })
 
     it('should cycle through the available carousel images when there are more feedbacks than images', () => {
@@ -268,6 +280,30 @@ describe('AboutComponent', () => {
             expect(link.getAttribute('target')).toBe('_blank')
             expect(link.getAttribute('rel')).toBe('noopener noreferrer')
             expect(link.getAttribute('aria-label')).toBe('Visit our Twitter page')
+        })
+    })
+
+    describe('feedback carousel rendering', () => {
+        it('should strip active content from feedback comments while keeping basic formatting', () => {
+            const comment = 'Great <b>shop</b>!<br><img src=x onerror="alert(1)"><iframe src="javascript:alert(`xss`)"></iframe><script>alert(2)</script>'
+            const template = fixture.debugElement.queryAllNodes(By.directive(GalleryImageDef))[0].injector.get(TemplateRef)
+            const view = template.createEmbeddedView({ $implicit: { args: { comment, stars: [true, true, true, true, false] } }, active: true })
+            const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => { })
+            view.detectChanges()
+            warnSpy.mockRestore()
+            const container = document.createElement('div')
+            view.rootNodes.forEach(node => container.appendChild(node))
+
+            const figure = container.querySelector('figure.feedback')
+            const paragraph = figure.querySelector('.feedback-comment')
+            expect(paragraph.querySelector('b')?.textContent).toBe('shop')
+            expect(paragraph.querySelector('br')).toBeTruthy()
+            expect(paragraph.querySelector('iframe')).toBeNull()
+            expect(paragraph.querySelector('script')).toBeNull()
+            expect(paragraph.querySelector('[onerror]')).toBeNull()
+            expect(figure.querySelectorAll('.feedback-stars .fas.fa-star').length).toBe(4)
+            expect(figure.querySelectorAll('.feedback-stars .far.fa-star').length).toBe(1)
+            view.destroy()
         })
     })
 })

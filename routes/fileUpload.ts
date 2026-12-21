@@ -30,6 +30,17 @@ function isWithinDirectory (baseDir: string, targetPath: string) {
   return relativePath !== '' && relativePath !== '..' && !relativePath.startsWith('..' + path.sep) && !path.isAbsolute(relativePath)
 }
 
+async function readEntryPrefix (entry: unzipper.File, maxBytes: number) {
+  const chunks: Buffer[] = []
+  let length = 0
+  for await (const chunk of entry.stream()) {
+    chunks.push(chunk)
+    length += chunk.length
+    if (length >= maxBytes) break
+  }
+  return Buffer.concat(chunks).subarray(0, maxBytes).toString()
+}
+
 async function extractZipBuffer (buffer: Buffer) {
   const complaintsDir = path.resolve('uploads/complaints')
   const directory = await unzipper.Open.buffer(buffer)
@@ -37,7 +48,7 @@ async function extractZipBuffer (buffer: Buffer) {
     const absolutePath = path.resolve(complaintsDir, entry.path)
     challengeUtils.solveIf(challenges.fileWriteChallenge, () => { return absolutePath === path.resolve('ftp/legal.md') })
     if (absolutePath === path.resolve('frontend/dist/frontend/assets/public/videos', config.get<string>('application.promotion.subtitles') ?? 'owasp_promo.vtt')) {
-      const subs = (await entry.buffer()).toString()
+      const subs = await readEntryPrefix(entry, 65536)
       challengeUtils.solveIf(challenges.videoXssChallenge, () => { return subs.includes('</script><script>alert(`xss`)</script>') })
     }
     if (entry.type === 'File' && isWithinDirectory(complaintsDir, absolutePath)) {

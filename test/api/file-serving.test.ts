@@ -8,9 +8,9 @@ import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
 import config from 'config'
+import * as utils from '../../lib/utils'
 import { createTestApp } from './helpers/setup'
 import type { Product as ProductConfig } from '../../lib/config.schema'
-import * as utils from '../../lib/utils'
 
 let app: Express
 
@@ -195,16 +195,15 @@ void describe('Hidden URL', () => {
     assert.equal(res.status, 200)
   })
 
+  void it('GET server access log file is not possible', async () => {
+    const res = await request(app)
+      .get('/support/logs/access.log.' + utils.toISO8601(new Date()))
+    assert.ok(!res.headers['content-type']?.includes('application/octet-stream'))
+  })
+
   void it('GET crazy cat photo for "Missing Encoding" challenge', async () => {
     const res = await request(app)
       .get('/assets/public/images/uploads/%E1%93%9A%E1%98%8F%E1%97%A2-%23zatschi-%23whoneedsfourlegs-1572600969477.jpg')
     assert.equal(res.status, 200)
-  })
-
-  void it('GET folder containing access log files for "Access Log" challenge', async () => {
-    const res = await request(app)
-      .get('/support/logs/access.log.' + utils.toISO8601(new Date()))
-    assert.equal(res.status, 200)
-    assert.ok(res.headers['content-type']?.includes('application/octet-stream'))
   })
 })

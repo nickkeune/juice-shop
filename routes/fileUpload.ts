@@ -24,14 +24,19 @@ function ensureFileIsPassed ({ file }: Request, res: Response, next: NextFunctio
   }
 }
 
+function isWithinDirectory (baseDir: string, targetPath: string) {
+  const relativePath = path.relative(baseDir, targetPath)
+  return relativePath !== '' && relativePath !== '..' && !relativePath.startsWith('..' + path.sep) && !path.isAbsolute(relativePath)
+}
+
 async function extractZipBuffer (buffer: Buffer) {
+  const complaintsDir = path.resolve('uploads/complaints')
   const directory = await unzipper.Open.buffer(buffer)
   for (const entry of directory.files) {
-    const fileName = entry.path
-    const absolutePath = path.resolve('uploads/complaints/' + fileName)
+    const absolutePath = path.resolve(complaintsDir, entry.path)
     challengeUtils.solveIf(challenges.fileWriteChallenge, () => { return absolutePath === path.resolve('ftp/legal.md') })
-    if (absolutePath.includes(path.resolve('.'))) {
-      await pipeline(entry.stream(), fs.createWriteStream('uploads/complaints/' + fileName))
+    if (entry.type === 'File' && isWithinDirectory(complaintsDir, absolutePath)) {
+      await pipeline(entry.stream(), fs.createWriteStream(absolutePath))
     }
   }
 }
@@ -111,7 +116,7 @@ function handleYamlUpload ({ file }: Request, res: Response, next: NextFunction)
     try {
       const sandbox = { yaml, data }
       vm.createContext(sandbox)
-      const yamlString = vm.runInContext('JSON.stringify(yaml.load(data))', sandbox, { timeout: 2000 })
+      const yamlString = vm.runInContext('JSON.stringify(yaml.safeLoad(data))', sandbox, { timeout: 2000 })
       res.status(410)
       next(new Error('B2B customer complaints via file upload have been deprecated for security reasons: ' + utils.trunc(yamlString, 400) + ' (' + file.originalname + ')'))
     } catch (err: unknown) {
@@ -135,6 +140,7 @@ function handleYamlUpload ({ file }: Request, res: Response, next: NextFunction)
 
 export {
   ensureFileIsPassed,
+  extractZipBuffer,
   handleZipFileUpload,
   checkUploadSize,
   checkFileType,

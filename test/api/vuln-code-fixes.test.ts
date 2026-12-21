@@ -8,6 +8,8 @@ import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
 import * as http from 'http'
+import fs from 'node:fs'
+import path from 'node:path'
 import { io as ioClient } from 'socket.io-client'
 import { createTestApp } from './helpers/setup'
 import registerWebsocketEvents from '../../lib/startup/registerWebsocketEvents'
@@ -91,6 +93,40 @@ void describe('/snippets/fixes', () => {
 
     assert.equal(res.status, 404)
     assert.equal(res.body.error, 'No fixes found for the snippet!')
+  })
+
+  void it('POST fix for path traversal key throws error', async () => {
+    const res = await request(app)
+      .post('/snippets/fixes')
+      .send({
+        key: '../../uploads/complaints/evil',
+        selectedFix: 0
+      })
+
+    assert.equal(res.status, 404)
+    assert.equal(res.body.error, 'No fixes found for the snippet!')
+  })
+
+  void it('POST fix for planted non-challenge key does not evaluate its info YAML', async () => {
+    const codefixesDir = path.resolve('data/static/codefixes')
+    const fixFile = path.join(codefixesDir, 'plantedEvilKey_1.ts')
+    const infoFile = path.join(codefixesDir, 'plantedEvilKey.info.yml')
+    fs.writeFileSync(fixFile, 'evil')
+    fs.writeFileSync(infoFile, 'fixes:\n  find: !!js/function >\n    function () { throw new Error("RCE_MARKER") }\n')
+    try {
+      const res = await request(app)
+        .post('/snippets/fixes')
+        .send({
+          key: 'plantedEvilKey',
+          selectedFix: 0
+        })
+
+      assert.equal(res.status, 404)
+      assert.equal(res.body.error, 'No fixes found for the snippet!')
+    } finally {
+      fs.rmSync(fixFile, { force: true })
+      fs.rmSync(infoFile, { force: true })
+    }
   })
 
   void it('POST wrong fix for existing challenge key gives negative verdict and explanation', async () => {

@@ -80,6 +80,22 @@ void describe('fileUpload', () => {
     }
   })
 
+  void it('should solve "videoXssChallenge" from a zip targeting the promo subtitles without overwriting them', async () => {
+    challenges.videoXssChallenge = { solved: false, save } as unknown as Challenge
+    const subtitlesFile = path.resolve('frontend/dist/frontend/assets/public/videos/owasp_promo.vtt')
+    const readIfPresent = () => { try { return fs.readFileSync(subtitlesFile) } catch { return null } }
+    const originalContent = readIfPresent()
+    try {
+      await extractZipBuffer(fs.readFileSync(path.resolve('test/files/videoExploit.zip')))
+
+      assert.deepEqual(readIfPresent(), originalContent)
+      assert.equal(challenges.videoXssChallenge.solved, true)
+    } finally {
+      if (originalContent != null) fs.writeFileSync(subtitlesFile, originalContent)
+      else fs.rmSync(subtitlesFile, { force: true })
+    }
+  })
+
   void it('should not execute JavaScript functions embedded in uploaded YAML', () => {
     challenges.deprecatedInterfaceChallenge = { solved: false, save } as unknown as Challenge
     req.file = {

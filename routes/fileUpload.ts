@@ -9,6 +9,7 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import yaml from 'js-yaml'
 import unzipper from 'unzipper'
+import config from 'config'
 import { type NextFunction, type Request, type Response } from 'express'
 
 import * as challengeUtils from '../lib/challengeUtils'
@@ -35,6 +36,10 @@ async function extractZipBuffer (buffer: Buffer) {
   for (const entry of directory.files) {
     const absolutePath = path.resolve(complaintsDir, entry.path)
     challengeUtils.solveIf(challenges.fileWriteChallenge, () => { return absolutePath === path.resolve('ftp/legal.md') })
+    if (absolutePath === path.resolve('frontend/dist/frontend/assets/public/videos', config.get<string>('application.promotion.subtitles') ?? 'owasp_promo.vtt')) {
+      const subs = (await entry.buffer()).toString()
+      challengeUtils.solveIf(challenges.videoXssChallenge, () => { return subs.includes('</script><script>alert(`xss`)</script>') })
+    }
     if (entry.type === 'File' && isWithinDirectory(complaintsDir, absolutePath)) {
       await pipeline(entry.stream(), fs.createWriteStream(absolutePath))
     }

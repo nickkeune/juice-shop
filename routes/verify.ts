@@ -113,28 +113,23 @@ export const serverSideChallenges = () => (req: Request, res: Response, next: Ne
   next()
 }
 
-function jwtChallenge (challenge: Challenge, req: Request, algorithm: string, email: string | RegExp) {
+function jwtChallenge (challenge: Challenge, req: Request, algorithm: jws.Algorithm, email: string | RegExp) {
   const token = utils.jwtFrom(req)
-  if (token) {
-    const decoded = jws.decode(token) ? jwt.decode(token) : null
+  const decoded = jws.decode(token) ? jwt.decode(token, { complete: true }) : null
 
-    if (decoded === null || typeof decoded === 'string') {
-      return
-    }
-
-    jwt.verify(token, security.publicKey, (err: jwt.VerifyErrors | null) => {
-      if (err === null) {
-        challengeUtils.solveIf(challenge, () => {
-          return hasAlgorithm(token, algorithm) && hasEmail(decoded as { data: { email: string } }, email)
-        })
-      }
-    })
+  if (decoded === null || typeof decoded.payload === 'string' || decoded.header.alg !== algorithm) {
+    return
   }
-}
 
-function hasAlgorithm (token: string, algorithm: string) {
-  const header = JSON.parse(Buffer.from(token.split('.')[0], 'base64').toString())
-  return token && header && header.alg === algorithm
+  let signatureValid = false
+  try {
+    signatureValid = jws.verify(token, algorithm, security.publicKey)
+  } catch {
+    return
+  }
+  challengeUtils.solveIf(challenge, () => {
+    return signatureValid && hasEmail(decoded.payload as { data: { email: string } }, email)
+  })
 }
 
 function hasEmail (token: { data: { email: string } }, email: string | RegExp) {

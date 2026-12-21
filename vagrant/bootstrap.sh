@@ -22,7 +22,8 @@ apt-get install -qy apache2 docker-ce
 cp /tmp/juice-shop/default.conf /etc/apache2/sites-available/000-default.conf
 
 # Download and start docker image with Juice Shop
-docker run --restart=always -d -p 3000:3000 --name juice-shop bkimminich/juice-shop
+JWT_PRIVATE_KEY="$(openssl genrsa 2048)" DELUXE_TOKEN_SECRET="$(openssl rand -hex 32)" \
+  docker run --restart=always -d -e JWT_PRIVATE_KEY -e DELUXE_TOKEN_SECRET -p 3000:3000 --name juice-shop bkimminich/juice-shop
 
 # Enable proxy modules in apache and restart
 a2enmod proxy_http

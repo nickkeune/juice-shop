@@ -13,6 +13,7 @@ import { login } from './helpers/auth'
 let app: Express
 let authHeader: { Authorization: string, 'content-type': string }
 let addressId: string
+let otherAuthHeader: { Authorization: string, 'content-type': string }
 
 before(
   async () => {
@@ -25,6 +26,15 @@ before(
     })
     authHeader = {
       Authorization: 'Bearer ' + token,
+      'content-type': 'application/json'
+    }
+
+    const { token: otherToken } = await login(app, {
+      email: 'bender@juice-sh.op',
+      password: 'OhG0dPlease1nsertLiquor!'
+    })
+    otherAuthHeader = {
+      Authorization: 'Bearer ' + otherToken,
       'content-type': 'application/json'
     }
   },
@@ -152,6 +162,53 @@ void describe('/api/Addresss/:id', () => {
       .send({ fullName: 'Jimy' })
     assert.equal(res.status, 200)
     assert.equal(res.body.data.fullName, 'Jimy')
+  })
+
+  void it('PUT update address of another user returns 404 and leaves it unchanged', async () => {
+    const res = await request(app)
+      .put('/api/Addresss/' + addressId)
+      .set(otherAuthHeader)
+      .send({ fullName: 'Mallory', streetAddress: 'Evil Lane' })
+    assert.equal(res.status, 404)
+    assert.equal(res.body.data, 'Address not found.')
+
+    const check = await request(app)
+      .get('/api/Addresss/' + addressId)
+      .set(authHeader)
+    assert.equal(check.status, 200)
+    assert.equal(check.body.data.fullName, 'Jimy')
+    assert.equal(check.body.data.streetAddress, 'Bakers Street')
+  })
+
+  void it('PUT update address with an empty body of another user does not take it over', async () => {
+    const res = await request(app)
+      .put('/api/Addresss/' + addressId)
+      .set(otherAuthHeader)
+      .send({})
+    assert.equal(res.status, 404)
+
+    const check = await request(app)
+      .get('/api/Addresss/' + addressId)
+      .set(authHeader)
+    assert.equal(check.status, 200)
+  })
+
+  void it('PUT update address by id ignores non-editable fields', async () => {
+    const res = await request(app)
+      .put('/api/Addresss/' + addressId)
+      .set(authHeader)
+      .send({ id: 999999, city: 'Boston' })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.data.id, addressId)
+    assert.equal(res.body.data.city, 'Boston')
+  })
+
+  void it('PUT update non-existing address returns 404', async () => {
+    const res = await request(app)
+      .put('/api/Addresss/999999')
+      .set(authHeader)
+      .send({ fullName: 'Jimy' })
+    assert.equal(res.status, 404)
   })
 
   void it('PUT update address by id with invalid mobile number is forbidden', async () => {

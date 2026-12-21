@@ -137,6 +137,28 @@ void describe('/api/SecurityAnswers/:id', () => {
     assert.equal(res.status, 200)
   })
 
+  void it('POST user registration with a non-existing security question is rejected', async () => {
+    const userRes = await request(app)
+      .post('/api/Users')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        email: 'invalid.question@te.st',
+        password: '12345',
+        passwordRepeat: '12345',
+        securityQuestion: { id: 4711, question: 'Does not exist?' },
+        securityAnswer: 'Horst'
+      })
+
+    assert.equal(userRes.status, 400)
+
+    const loginRes = await request(app)
+      .post('/rest/user/login')
+      .set({ 'content-type': 'application/json' })
+      .send({ email: 'invalid.question@te.st', password: '12345' })
+
+    assert.equal(loginRes.status, 401)
+  })
+
   void it('POST password reset for a user without a security answer is refused', async () => {
     const userRes = await request(app)
       .post('/api/Users')

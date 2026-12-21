@@ -557,13 +557,18 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
 
     // create the security answer server-side when a new user is registered
     if (name === 'User') {
+      resource.create.write.before(async (req: Request, res: Response, context: { continue: any, error: any }) => {
+        const securityQuestionId = req.body.securityQuestion?.id
+        if (securityQuestionId != null && (await SecurityQuestionModel.findByPk(securityQuestionId)) == null) {
+          return context.error(400, 'Invalid security question')
+        }
+        return context.continue
+      })
       resource.create.send.before(async (req: Request, res: Response, context: { instance: { id: any }, continue: any }) => {
         const securityQuestionId = req.body.securityQuestion?.id
         const securityAnswer = req.body.securityAnswer
         if (securityQuestionId != null && typeof securityAnswer === 'string' && securityAnswer.length > 0) {
-          await SecurityAnswerModel.create({ UserId: context.instance.id, SecurityQuestionId: securityQuestionId, answer: securityAnswer }).catch((err: unknown) => {
-            console.log(err)
-          })
+          await SecurityAnswerModel.create({ UserId: context.instance.id, SecurityQuestionId: securityQuestionId, answer: securityAnswer })
         }
         return context.continue
       })

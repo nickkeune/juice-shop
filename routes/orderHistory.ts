@@ -3,10 +3,13 @@
  * SPDX-License-Identifier: MIT
  */
 
+import path from 'node:path'
 import { type Request, type Response, type NextFunction } from 'express'
 
 import { ordersCollection } from '../data/mongodb'
 import * as security from '../lib/insecurity'
+import * as utils from '../lib/utils'
+import { orderConfirmationsDir } from './order'
 
 export function orderHistory () {
   return async (req: Request, res: Response, next: NextFunction) => {
@@ -19,6 +22,29 @@ export function orderHistory () {
     } else {
       next(new Error('Blocked illegal activity by ' + req.socket.remoteAddress))
     }
+  }
+}
+
+export function orderConfirmation () {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    const token = utils.unquote(utils.jwtFrom(req) ?? req.cookies?.token ?? '')
+    const loggedInUser = security.verify(token) ? security.authenticatedUsers.get(token) : undefined
+    const email = loggedInUser?.data?.email
+    if (!email) {
+      res.status(401).json({ status: 'error', message: 'Unauthorized' })
+      return
+    }
+    const orderId = String(req.params.id)
+    const order = /^[0-9a-f]{4}-[0-9a-f]{16}$/.test(orderId) ? await ordersCollection.findOne({ orderId }) : null
+    if (!order || order.email !== email.replace(/[aeiou]/gi, '*') || !orderId.startsWith(security.hash(email).slice(0, 4))) {
+      res.status(404).json({ status: 'error', message: 'Order confirmation not found' })
+      return
+    }
+    res.sendFile(path.join(orderConfirmationsDir, `order_${orderId}.pdf`), (err) => {
+      if (err && !res.headersSent) {
+        res.status(404).json({ status: 'error', message: 'Order confirmation not found' })
+      }
+    })
   }
 }
 

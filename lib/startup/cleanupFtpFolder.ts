@@ -17,5 +17,8 @@ const cleanupFtpFolder = async () => {
   } catch (err) {
     logger.warn('Error listing PDF files in /ftp folder: ' + utils.getErrorMessage(err))
   }
+  await rm('orders', { force: true, recursive: true }).catch((err: unknown) => {
+    logger.warn('Error deleting order confirmations folder: ' + utils.getErrorMessage(err))
+  })
 }
 export default cleanupFtpFolder

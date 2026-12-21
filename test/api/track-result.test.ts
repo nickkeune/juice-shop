@@ -23,25 +23,32 @@ void describe('/rest/track-order/:id', () => {
     assert.equal(res.status, 200)
   })
 
-  void it('GET all orders by injecting into orderId', async () => {
+  void it('GET tracking results for an unknown but well-formed order id returns only that id', async () => {
+    const res = await request(app)
+      .get('/rest/track-order/0000-0000000000000000')
+    assert.equal(res.status, 200)
+    assert.equal(res.body.data.length, 1)
+    assert.deepEqual(res.body.data[0], { orderId: '0000-0000000000000000' })
+  })
+
+  void it('GET with injection into orderId is rejected and returns no orders', async () => {
+    const res = await request(app)
+      .get('/rest/track-order/%27%7C%7Ctrue%7C%7C%27')
+    assert.equal(res.status, 400)
+    assert.equal(res.body.data, undefined)
+  })
+
+  void it('GET with spaced injection into orderId is rejected and returns no orders', async () => {
     const res = await request(app)
       .get('/rest/track-order/%27%20%7C%7C%20true%20%7C%7C%20%27')
-    assert.equal(res.status, 200)
-    assert.ok(res.headers['content-type']?.includes('application/json'))
-    assert.ok(Array.isArray(res.body.data))
-    for (const item of res.body.data) {
-      assert.equal(typeof item.orderId, 'string')
-      assert.equal(typeof item.email, 'string')
-      assert.equal(typeof item.totalPrice, 'number')
-      assert.ok(Array.isArray(item.products))
-      for (const product of item.products) {
-        assert.equal(typeof product.quantity, 'number')
-        assert.equal(typeof product.name, 'string')
-        assert.equal(typeof product.price, 'number')
-        assert.equal(typeof product.total, 'number')
-      }
-      assert.equal(typeof item.eta, 'string')
-      assert.equal(typeof item._id, 'string')
-    }
+    assert.equal(res.status, 400)
+    assert.equal(res.body.data, undefined)
+  })
+
+  void it('GET with server-side JavaScript in orderId is rejected', async () => {
+    const res = await request(app)
+      .get(`/rest/track-order/${encodeURIComponent("'||(a=process.mainModule.require('child_process'))||'")}`)
+    assert.equal(res.status, 400)
+    assert.equal(res.body.data, undefined)
   })
 })

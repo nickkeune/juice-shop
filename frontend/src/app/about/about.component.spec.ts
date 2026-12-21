@@ -284,19 +284,23 @@ describe('AboutComponent', () => {
     })
 
     describe('feedback carousel rendering', () => {
-        it('should render feedback comments as text instead of HTML', () => {
-            const comment = '<img src=x onerror="alert(1)"><iframe src="javascript:alert(`xss`)"></iframe>'
+        it('should strip active content from feedback comments while keeping basic formatting', () => {
+            const comment = 'Great <b>shop</b>!<br><img src=x onerror="alert(1)"><iframe src="javascript:alert(`xss`)"></iframe><script>alert(2)</script>'
             const template = fixture.debugElement.queryAllNodes(By.directive(GalleryImageDef))[0].injector.get(TemplateRef)
             const view = template.createEmbeddedView({ $implicit: { args: { comment, stars: [true, true, true, true, false] } }, active: true })
+            const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => { })
             view.detectChanges()
+            warnSpy.mockRestore()
             const container = document.createElement('div')
             view.rootNodes.forEach(node => container.appendChild(node))
 
             const figure = container.querySelector('figure.feedback')
-            expect(figure).toBeTruthy()
-            expect(figure.querySelector('img')).toBeNull()
-            expect(figure.querySelector('iframe')).toBeNull()
-            expect(figure.querySelector('.feedback-comment')?.textContent).toBe(comment)
+            const paragraph = figure.querySelector('.feedback-comment')
+            expect(paragraph.querySelector('b')?.textContent).toBe('shop')
+            expect(paragraph.querySelector('br')).toBeTruthy()
+            expect(paragraph.querySelector('iframe')).toBeNull()
+            expect(paragraph.querySelector('script')).toBeNull()
+            expect(paragraph.querySelector('[onerror]')).toBeNull()
             expect(figure.querySelectorAll('.feedback-stars .fas.fa-star').length).toBe(4)
             expect(figure.querySelectorAll('.feedback-stars .far.fa-star').length).toBe(1)
             view.destroy()

@@ -4,6 +4,7 @@
  */
 
 import { describe, it, beforeEach, mock } from 'node:test'
+import crypto from 'node:crypto'
 import assert from 'node:assert/strict'
 import config from 'config'
 import { challenges, products, setRetrieveBlueprintChallengeFile } from '../../data/datacache'
@@ -13,6 +14,12 @@ import * as security from '../../lib/insecurity'
 import { type UserModel } from '@juice-shop/models/user'
 import * as verify from '../../routes/verify'
 import { isWindows } from '../../lib/utils'
+
+const forgeHs256TokenWithPublicKey = (email: string) => {
+  const encode = (part: object) => Buffer.from(JSON.stringify(part)).toString('base64url')
+  const unsigned = `${encode({ typ: 'JWT', alg: 'HS256' })}.${encode({ data: { email }, iat: 1582221575 })}`
+  return `${unsigned}.${crypto.createHmac('sha256', security.publicKey).update(unsigned).digest('base64url')}`
+}
 
 void describe('verify', () => {
   let req: any
@@ -305,7 +312,7 @@ void describe('verify', () => {
     })
 
     void it('"jwtForgedChallenge" is solved when forged token HMAC-signed with public RSA-key has email rsa_lord@juice-sh.op in the payload', { skip: isWindows() ? 'not supported on Windows' : false }, () => {
-      req.headers = { authorization: 'Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJkYXRhIjp7ImVtYWlsIjoicnNhX2xvcmRAanVpY2Utc2gub3AifSwiaWF0IjoxNTgyMjIxNTc1fQ.ycFwtqh4ht4Pq9K5rhiPPY256F9YCTIecd4FHFuSEAg' }
+      req.headers = { authorization: `Bearer ${forgeHs256TokenWithPublicKey('rsa_lord@juice-sh.op')}` }
 
       verify.jwtChallenges()(req, res, next)
 
@@ -313,7 +320,7 @@ void describe('verify', () => {
     })
 
     void it('"jwtForgedChallenge" is solved when forged token HMAC-signed with public RSA-key has string "rsa_lord@" in the payload', { skip: isWindows() ? 'not supported on Windows' : false }, () => {
-      req.headers = { authorization: 'Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJkYXRhIjp7ImVtYWlsIjoicnNhX2xvcmRAIn0sImlhdCI6MTU4MjIyMTY3NX0.50f6VAIQk2Uzpf3sgH-1JVrrTuwudonm2DKn2ec7Tg8' }
+      req.headers = { authorization: `Bearer ${forgeHs256TokenWithPublicKey('rsa_lord@')}` }
 
       verify.jwtChallenges()(req, res, next)
 

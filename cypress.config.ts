@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import { defineConfig } from 'cypress'
 import * as security from './lib/insecurity'
 import config from 'config'
@@ -22,6 +23,11 @@ export default defineConfig({
       on('task', {
         GenerateCoupon (discount: number) {
           return security.generateCoupon(discount)
+        },
+        ForgeHs256TokenWithPublicKey (email: string) {
+          const encode = (part: object) => Buffer.from(JSON.stringify(part)).toString('base64url')
+          const unsigned = `${encode({ typ: 'JWT', alg: 'HS256' })}.${encode({ data: { email }, iat: Math.floor(Date.now() / 1000) })}`
+          return `${unsigned}.${crypto.createHmac('sha256', security.publicKey).update(unsigned).digest('base64url')}`
         },
         GetBlueprint () {
           for (const product of config.get<ProductConfig[]>('products')) {

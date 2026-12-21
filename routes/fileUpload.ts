@@ -9,6 +9,7 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import yaml from 'js-yaml'
 import unzipper from 'unzipper'
+import config from 'config'
 import { type NextFunction, type Request, type Response } from 'express'
 
 import * as challengeUtils from '../lib/challengeUtils'
@@ -24,14 +25,34 @@ function ensureFileIsPassed ({ file }: Request, res: Response, next: NextFunctio
   }
 }
 
+function isWithinDirectory (baseDir: string, targetPath: string) {
+  const relativePath = path.relative(baseDir, targetPath)
+  return relativePath !== '' && relativePath !== '..' && !relativePath.startsWith('..' + path.sep) && !path.isAbsolute(relativePath)
+}
+
+async function readEntryPrefix (entry: unzipper.File, maxBytes: number) {
+  const chunks: Buffer[] = []
+  let length = 0
+  for await (const chunk of entry.stream()) {
+    chunks.push(chunk)
+    length += chunk.length
+    if (length >= maxBytes) break
+  }
+  return Buffer.concat(chunks).subarray(0, maxBytes).toString()
+}
+
 async function extractZipBuffer (buffer: Buffer) {
+  const complaintsDir = path.resolve('uploads/complaints')
   const directory = await unzipper.Open.buffer(buffer)
   for (const entry of directory.files) {
-    const fileName = entry.path
-    const absolutePath = path.resolve('uploads/complaints/' + fileName)
+    const absolutePath = path.resolve(complaintsDir, entry.path)
     challengeUtils.solveIf(challenges.fileWriteChallenge, () => { return absolutePath === path.resolve('ftp/legal.md') })
-    if (absolutePath.includes(path.resolve('.'))) {
-      await pipeline(entry.stream(), fs.createWriteStream('uploads/complaints/' + fileName))
+    if (absolutePath === path.resolve('frontend/dist/frontend/assets/public/videos', config.get<string>('application.promotion.subtitles') ?? 'owasp_promo.vtt')) {
+      const subs = await readEntryPrefix(entry, 65536)
+      challengeUtils.solveIf(challenges.videoXssChallenge, () => { return subs.includes('</script><script>alert(`xss`)</script>') })
+    }
+    if (entry.type === 'File' && isWithinDirectory(complaintsDir, absolutePath)) {
+      await pipeline(entry.stream(), fs.createWriteStream(absolutePath))
     }
   }
 }
@@ -111,7 +132,7 @@ function handleYamlUpload ({ file }: Request, res: Response, next: NextFunction)
     try {
       const sandbox = { yaml, data }
       vm.createContext(sandbox)
-      const yamlString = vm.runInContext('JSON.stringify(yaml.load(data))', sandbox, { timeout: 2000 })
+      const yamlString = vm.runInContext('JSON.stringify(yaml.safeLoad(data))', sandbox, { timeout: 2000 })
       res.status(410)
       next(new Error('B2B customer complaints via file upload have been deprecated for security reasons: ' + utils.trunc(yamlString, 400) + ' (' + file.originalname + ')'))
     } catch (err: unknown) {
@@ -135,6 +156,7 @@ function handleYamlUpload ({ file }: Request, res: Response, next: NextFunction)
 
 export {
   ensureFileIsPassed,
+  extractZipBuffer,
   handleZipFileUpload,
   checkUploadSize,
   checkFileType,

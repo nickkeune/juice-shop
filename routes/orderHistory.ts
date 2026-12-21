@@ -35,12 +35,11 @@ export function orderConfirmation () {
       return
     }
     const orderId = String(req.params.id)
-    const order = /^[0-9a-f]{4}-[0-9a-f]{16}$/.test(orderId) ? await ordersCollection.findOne({ orderId }) : null
-    if (!order || order.UserId !== userId) {
+    if (!/^[0-9a-f]{4}-[0-9a-f]{16}$/.test(orderId)) {
       res.status(404).json({ status: 'error', message: 'Order confirmation not found' })
       return
     }
-    res.sendFile(path.join(orderConfirmationsDir, `order_${orderId}.pdf`), { cacheControl: false, headers: { 'Cache-Control': 'no-store' } }, (err) => {
+    res.sendFile(path.join(orderConfirmationsDir, String(userId), `order_${orderId}.pdf`), { cacheControl: false, headers: { 'Cache-Control': 'no-store' } }, (err) => {
       if (err && !res.headersSent) {
         res.status(404).json({ status: 'error', message: 'Order confirmation not found' })
       }

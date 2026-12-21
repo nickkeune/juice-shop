@@ -16,7 +16,7 @@ import { PasskeyModel } from '../../models/passkey'
 import { challenges } from '../../data/datacache'
 import * as security from '../../lib/insecurity'
 
-// The relying party is derived from the request, so pin the Host the crafted payloads are bound to.
+// The relying party comes from server.baseUrl (http://localhost:3000); the Host header matches it.
 const jsonHeader: Record<string, string> = { 'content-type': 'application/json', host: 'localhost:3000' }
 const VICTIM = { email: 'passkey-user@juice-sh.op', password: 'FeuLJY3w9zXsGas9HeDNK2aDYARxc42HaKinEyZnqLcdqi8E' }
 const JIM = { email: 'jim@juice-sh.op', password: 'ncc-1701' }
@@ -155,11 +155,11 @@ void describe('/rest/passkey/login-verify', () => {
     const replayed = buildAssertion(victim, second.challenge, { tamper: false, counter: signCount })
     const res = await loginVerify({ assertion: replayed, authToken: second.authToken })
 
-    assert.equal(res.status, 500)
+    assert.equal(res.status, 401)
     assert.equal(res.body.authentication, undefined)
   })
 
-  void it('POST accepts an invalid signature and solves passkeySignatureChallenge', async () => {
+  void it('POST rejects an invalid signature without issuing a session but still solves passkeySignatureChallenge', async () => {
     const invalidSignatures = {
       'signed with a different key': (challenge: string) => sign(victim, challenge, { tamper: true }),
       // The last byte belongs to the DER-encoded `s` integer, so the signature stays well-formed.
@@ -175,13 +175,13 @@ void describe('/rest/passkey/login-verify', () => {
 
       const res = await loginVerify({ assertion: forge(challenge), authToken })
 
-      assert.equal(res.status, 200, name)
-      assert.equal(res.body.authentication.umail, VICTIM.email, name)
+      assert.equal(res.status, 401, name)
+      assert.equal(res.body.authentication, undefined, name)
       assert.equal(challenges.passkeySignatureChallenge.solved, true, name)
     }
   })
 
-  void it('POST accepts a forged signature for a non-victim passkey without solving passkeySignatureChallenge', async () => {
+  void it('POST rejects a forged signature for a non-victim passkey without solving passkeySignatureChallenge', async () => {
     challenges.passkeySignatureChallenge.solved = false
     const { token } = await login(app, JIM)
     const { credentialID } = await registerPasskey(token)
@@ -189,8 +189,8 @@ void describe('/rest/passkey/login-verify', () => {
 
     const res = await loginVerify({ assertion: sign({ ...victim, credentialID }, challenge, { tamper: true }), authToken })
 
-    assert.equal(res.status, 200)
-    assert.equal(res.body.authentication.umail, JIM.email)
+    assert.equal(res.status, 401)
+    assert.equal(res.body.authentication, undefined)
     assert.equal(challenges.passkeySignatureChallenge.solved, false)
   })
 
@@ -216,7 +216,7 @@ void describe('/rest/passkey/login-verify', () => {
 
     const res = await loginVerify({ assertion, authToken })
 
-    assert.equal(res.status, 500)
+    assert.equal(res.status, 401)
     assert.equal(res.body.authentication, undefined)
     assert.equal(challenges.passkeySignatureChallenge.solved, false)
   })
@@ -231,20 +231,19 @@ void describe('/rest/passkey/login-verify', () => {
     assert.equal(challenges.passkeySignatureChallenge.solved, false)
   })
 
-  void it('POST verifies a genuine assertion on whatever origin the shop is served from', async () => {
-    const origins = {
-      'http://shop.example.com:8080': { host: 'shop.example.com:8080' },
-      'https://juice.example.org': { host: 'internal:3000', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'juice.example.org' }
+  void it('POST ignores Host and X-Forwarded-Host when deciding the expected origin', async () => {
+    const spoofed = {
+      'http://evil.example:8080': { host: 'evil.example:8080' },
+      'https://evil.example': { host: 'internal:3000', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'evil.example' }
     }
-    for (const [origin, originHeaders] of Object.entries(origins)) {
-      challenges.passkeySignatureChallenge.solved = false
+    for (const [origin, originHeaders] of Object.entries(spoofed)) {
       const headers = { ...jsonHeader, ...originHeaders }
       const { challenge, authToken } = await loginOptions(undefined, headers)
 
       const res = await loginVerify({ assertion: sign(victim, challenge, { origin }), authToken }, headers)
 
-      assert.equal(res.status, 200, origin)
-      assert.equal(challenges.passkeySignatureChallenge.solved, false, origin)
+      assert.equal(res.status, 401, origin)
+      assert.equal(res.body.authentication, undefined, origin)
     }
   })
 
@@ -253,7 +252,7 @@ void describe('/rest/passkey/login-verify', () => {
 
     const res = await loginVerify({ assertion: sign(victim, challenge, { origin: 'http://evil.example:3000' }), authToken })
 
-    assert.equal(res.status, 500)
+    assert.equal(res.status, 401)
     assert.equal(res.body.authentication, undefined)
   })
 
@@ -505,7 +504,7 @@ void describe('/rest/passkey', () => {
 })
 
 void describe('/.well-known/passkey-endpoints', () => {
-  void it('GET returns enroll and manage URLs for the requesting origin', async () => {
+  void it('GET returns enroll and manage URLs for the configured origin regardless of request headers', async () => {
     const res = await request(app)
       .get('/.well-known/passkey-endpoints')
       .set({ host: 'shop.example.com:8080', 'x-forwarded-proto': 'https' })
@@ -513,8 +512,8 @@ void describe('/.well-known/passkey-endpoints', () => {
     assert.equal(res.status, 200)
     assert.match(res.headers['content-type'], /application\/json/)
     assert.deepEqual(res.body, {
-      enroll: 'https://shop.example.com:8080/#/privacy-security/passkeys',
-      manage: 'https://shop.example.com:8080/#/privacy-security/passkeys'
+      enroll: 'http://localhost:3000/#/privacy-security/passkeys',
+      manage: 'http://localhost:3000/#/privacy-security/passkeys'
     })
   })
 })

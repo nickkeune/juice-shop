@@ -3,7 +3,7 @@
  */
 export async function loginVerify (req: Request, res: Response) {
   const { assertion, authToken } = req.body
-  const { rpID, origin } = relyingParty(req)
+  const { rpID, origin } = relyingParty()
 
   const decoded = verifyCeremonyToken(authToken, 'passkey_auth')
   if (!decoded || typeof assertion?.id !== 'string') {
@@ -17,19 +17,25 @@ export async function loginVerify (req: Request, res: Response) {
     return
   }
 
-  const verification = await verifyAuthenticationResponse({
-    response: assertion,
-    expectedChallenge: decoded.challenge,
-    expectedOrigin: origin,
-    expectedRPID: rpID,
-    requireUserVerification: false,
-    credential: {
-      id: passkey.credentialID,
-      publicKey: isoBase64URL.toBuffer(passkey.publicKey),
-      counter: passkey.counter,
-      transports: toTransports(passkey)
-    }
-  })
+  let verification
+  try {
+    verification = await verifyAuthenticationResponse({
+      response: assertion,
+      expectedChallenge: decoded.challenge,
+      expectedOrigin: origin,
+      expectedRPID: rpID,
+      requireUserVerification: false,
+      credential: {
+        id: passkey.credentialID,
+        publicKey: isoBase64URL.toBuffer(passkey.publicKey),
+        counter: passkey.counter,
+        transports: toTransports(passkey)
+      }
+    })
+  } catch {
+    res.status(401).send()
+    return
+  }
 
   if (!verification.verified) {
     res.status(401).send()

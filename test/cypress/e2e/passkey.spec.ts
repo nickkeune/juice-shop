@@ -15,9 +15,11 @@ describe('/', () => {
           cy.request({
             method: 'POST',
             url: '/rest/passkey/login-verify',
-            body: { assertion, authToken }
+            body: { assertion, authToken },
+            failOnStatusCode: false
           }).then((verifyResponse) => {
-            expect(verifyResponse.body.authentication.token).to.be.a('string')
+            expect(verifyResponse.status).to.equal(401)
+            expect(verifyResponse.body.authentication).to.equal(undefined)
           })
         })
       })

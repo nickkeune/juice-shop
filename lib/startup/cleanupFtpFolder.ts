@@ -9,16 +9,15 @@ import logger from '../logger'
 import * as utils from '../utils'
 
 const cleanupFtpFolder = async () => {
-  try {
-    const files = (await readdir('ftp')).filter((filename) => filename.endsWith('.pdf'))
-    for (const filename of files) {
-      await rm(path.join('ftp', filename), { force: true, recursive: true })
+  for (const folder of ['ftp', 'orders']) {
+    try {
+      const files = (await readdir(folder)).filter((filename) => filename.endsWith('.pdf'))
+      for (const filename of files) {
+        await rm(path.join(folder, filename), { force: true, recursive: true })
+      }
+    } catch (err) {
+      logger.warn(`Error listing PDF files in /${folder} folder: ` + utils.getErrorMessage(err))
     }
-  } catch (err) {
-    logger.warn('Error listing PDF files in /ftp folder: ' + utils.getErrorMessage(err))
   }
-  await rm('orders', { force: true, recursive: true }).catch((err: unknown) => {
-    logger.warn('Error deleting order confirmations folder: ' + utils.getErrorMessage(err))
-  })
 }
 export default cleanupFtpFolder

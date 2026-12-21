@@ -5,6 +5,8 @@
 
 // @ts-expect-error FIXME no typescript definitions for z85 :(
 import z85 from 'z85'
+import crypto from 'node:crypto'
+import jwt from 'jsonwebtoken'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import * as security from '../../lib/insecurity'
@@ -205,8 +207,22 @@ void describe('insecurity', () => {
   })
 
   void describe('deluxeToken', () => {
-    void it('returns SHA-256 HMAC with private key as salt for email and deluxe role', () => {
-      assert.equal(security.deluxeToken('test@juice-sh.op'), '91e2b6493fda679d95ae05ac0d1cdce82c2ad4f7b518202a3ed54732531bc7e1')
+    void it('returns SHA-256 HMAC with deluxe token secret as salt for email and deluxe role', () => {
+      const expected = crypto.createHmac('sha256', process.env.DELUXE_TOKEN_SECRET ?? '').update('test@juice-sh.op' + security.roles.deluxe).digest('hex')
+      assert.equal(security.deluxeToken('test@juice-sh.op'), expected)
+    })
+  })
+
+  void describe('token signing key', () => {
+    void it('verifies tokens signed with the configured private key', () => {
+      assert.equal(security.verify(security.authorize({ data: { email: 'test@juice-sh.op' } })), true)
+    })
+
+    void it('rejects RS256 tokens signed with any other private key', () => {
+      const privateKey = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' }).toString()
+      const forged = jwt.sign({ data: { email: 'admin@juice-sh.op', role: 'admin' } }, privateKey, { algorithm: 'RS256' })
+      assert.equal(security.verify(forged), false)
+      assert.throws(() => jwt.verify(forged, security.publicKey))
     })
   })
 

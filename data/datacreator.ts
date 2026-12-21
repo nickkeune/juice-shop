@@ -795,18 +795,9 @@ async function createOrders () {
   ]
 
   return await Promise.all(
-    orders.map(({ orderId, email, UserId, totalPrice, bonus, products, eta, delivered }) =>
-      ordersCollection.insert({
-        orderId,
-        email,
-        UserId,
-        totalPrice,
-        bonus,
-        products,
-        eta,
-        delivered
-      }).catch((err: unknown) => {
-        logger.error(`Could not insert Order ${orderId}: ${utils.getErrorMessage(err)}`)
+    orders.map((order) =>
+      ordersCollection.insert(order).catch((err: unknown) => {
+        logger.error(`Could not insert Order ${order.orderId}: ${utils.getErrorMessage(err)}`)
       })
     )
   )
